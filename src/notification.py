@@ -1377,14 +1377,14 @@ class NotificationService(
             "",
                 ])
                 # 持仓分类建议
-                if pos_advice:
-                    report_lines.extend([
-                        f"| {labels['position_status_label']} | {labels['action_advice_label']} |",
-                        "|---------|---------|",
-                        f"| 🆕 **{labels['no_position_label']}** | {pos_advice.get('no_position', self._get_display_operation_advice(result, report_language))} |",
-                        f"| 💼 **{labels['has_position_label']}** | {pos_advice.get('has_position', labels['continue_holding'])} |",
-                        "",
-                    ])
+        if pos_advice:
+             report_lines.extend([
+                f"| {labels['position_status_label']} | {labels['action_advice_label']} |",
+                "|---------|---------|",
+                f"| 🆕 **{labels['no_position_label']}** | {pos_advice.get('no_position', self._get_display_operation_advice(result, report_language))} |",
+                f"| 💼 **{labels['has_position_label']}** | {pos_advice.get('has_position', labels['continue_holding'])} |",
+                "",
+                ])
 
                 self._append_market_snapshot(report_lines, result)
 
