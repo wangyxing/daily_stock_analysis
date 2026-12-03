@@ -1330,33 +1330,33 @@ class NotificationService(
 
         # 逐个股票的决策仪表盘（Issue #262: summary_only 时跳过详情）
         
-      for result in sorted_results:
-          signal_text, signal_emoji, signal_tag = self._get_signal_level(result)
-          dashboard = result.dashboard if hasattr(result, 'dashboard') and result.dashboard else {}
-          stock_name = self._get_display_name(result, report_language)
+        for result in sorted_results:
+            signal_text, signal_emoji, signal_tag = self._get_signal_level(result)
+            dashboard = result.dashboard if hasattr(result, 'dashboard') and result.dashboard else {}
+            stock_name = self._get_display_name(result, report_language)
 
-          report_lines.append(f"## {signal_emoji} {stock_name} ({result.code})")
+            report_lines.append(f"## {signal_emoji} {stock_name} ({result.code})")
 
-          intel = dashboard.get('intelligence', {}) if dashboard else {}
-          if intel:
-              summary_parts = []
-              if intel.get('sentiment_summary'):
-                  summary_parts.append(f"舆情：{intel['sentiment_summary']}")
-              if intel.get('earnings_outlook'):
-                  summary_parts.append(f"业绩：{intel['earnings_outlook']}")
-              if summary_parts:
-                  report_lines.append(" / ".join(summary_parts))
+            intel = dashboard.get('intelligence', {}) if dashboard else {}
+            if intel:
+                summary_parts = []
+                if intel.get('sentiment_summary'):
+                    summary_parts.append(f"舆情：{intel['sentiment_summary']}")
+                if intel.get('earnings_outlook'):
+                    summary_parts.append(f"业绩：{intel['earnings_outlook']}")
+                if summary_parts:
+                    report_lines.append(" / ".join(summary_parts))
 
-               # 风险与利好各合并为简短一行，避免逐条刷屏
-               risk_alerts = intel.get('risk_alerts', [])
-               if risk_alerts:
-                   short_risks = "；".join(str(x).strip() for x in risk_alerts[:3])
-                   report_lines.append(f"⚠️ 风险：{short_risks}")
+                # 风险与利好各合并为简短一行，避免逐条刷屏
+                risk_alerts = intel.get('risk_alerts', [])
+                if risk_alerts:
+                    short_risks = "；".join(str(x).strip() for x in risk_alerts[:3])
+                    report_lines.append(f"⚠️ 风险：{short_risks}")
 
-               catalysts = intel.get('positive_catalysts', [])
-               if catalysts:
-                   short_cats = "；".join(str(x).strip() for x in catalysts[:3])
-                   report_lines.append(f"✨ 利好：{short_cats}")
+                catalysts = intel.get('positive_catalysts', [])
+                if catalysts:
+                    short_cats = "；".join(str(x).strip() for x in catalysts[:3])
+                    report_lines.append(f"✨ 利好：{short_cats}")
 
                 if intel.get('latest_news'):
                     report_lines.append(f"📢 动态：{intel['latest_news']}")
