@@ -1366,15 +1366,15 @@ class NotificationService(
             one_sentence = core.get('one_sentence', result.analysis_summary)
             time_sense = core.get('time_sensitivity', labels['default_time_sensitivity'])
             pos_advice = core.get('position_advice', {})
-                report_lines.extend([
-                    f"### 📌 {labels['core_conclusion_heading']}",
-                    "",
-                    f"**{signal_emoji} {signal_text}** | {localize_trend_prediction(result.trend_prediction, report_language)}",
-                    "",
-                    f"> **{labels['one_sentence_label']}**: {one_sentence}",
-                    "",
-                    f"⏰ **{labels['time_sensitivity_label']}**: {time_sense}",
-                    "",
+            report_lines.extend([
+            f"### 📌 {labels['core_conclusion_heading']}",
+            "",
+            f"**{signal_emoji} {signal_text}** | {localize_trend_prediction(result.trend_prediction, report_language)}",
+            "",
+            f"> **{labels['one_sentence_label']}**: {one_sentence}",
+            "",
+            f"⏰ **{labels['time_sensitivity_label']}**: {time_sense}",
+            "",
                 ])
                 # 持仓分类建议
                 if pos_advice:
