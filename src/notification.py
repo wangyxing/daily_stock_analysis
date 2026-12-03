@@ -1386,7 +1386,7 @@ class NotificationService(
                 "",
                 ])
 
-                self._append_market_snapshot(report_lines, result)
+            self._append_market_snapshot(report_lines, result)
 
                 # ========== 数据透视 ==========
                 data_persp = dashboard.get('data_perspective', {}) if dashboard else {}
