@@ -1244,9 +1244,9 @@ class NotificationService(
         report_date: Optional[str] = None
     ) -> str:
         """
-        生成决策仪表盘格式的日报（详细版）
+        生成决策仪表盘格式的日报（简易版）
 
-        格式：市场概览 + 重要信息 + 核心结论 + 数据透视 + 作战计划
+        格式：市场概览 + 分析结果摘要 + 个股核心结论 + 持仓建议 + 关键风险/催化
 
         Args:
             results: 分析结果列表
@@ -1259,19 +1259,6 @@ class NotificationService(
         report_language = self._get_report_language(results)
         labels = get_report_labels(report_language)
 
-        def _nlabel(en: str, zh: str, ko: str) -> str:
-            if report_language == "en":
-                return en
-            if report_language == "ko":
-                return ko
-            return zh
-
-        reason_label = _nlabel("Rationale", "操作理由", "판단 근거")
-        risk_warning_label = _nlabel("Risk Warning", "风险提示", "리스크 경고")
-        technical_heading = _nlabel("Technicals", "技术面", "기술적 분석")
-        ma_label = _nlabel("Moving Averages", "均线", "이동평균")
-        volume_analysis_label = _nlabel("Volume", "量能", "거래량")
-        news_heading = _nlabel("News Flow", "消息面", "뉴스 흐름")
         if getattr(config, 'report_renderer_enabled', False) and results:
             from src.services.report_renderer import render
             out = render(
@@ -1328,56 +1315,43 @@ class NotificationService(
                 "",
             ])
 
-        # 逐个股票的决策仪表盘（Issue #262: summary_only 时跳过详情）
+        def _extract_top_items(raw_items: Any, limit: int = 2) -> List[str]:
+            if isinstance(raw_items, str):
+                cleaned = raw_items.strip()
+                return [cleaned] if cleaned else []
+            if not isinstance(raw_items, list):
+                return []
+            items: List[str] = []
+            for item in raw_items:
+                if item is None:
+                    continue
+                cleaned = str(item).strip()
+                if cleaned:
+                    items.append(cleaned)
+                if len(items) >= limit:
+                    break
+            return items
+
+        # 逐个股票的简易决策卡片（Issue #262: summary_only 时跳过详情）
         if not self._report_summary_only:
             for result in sorted_results:
-                signal_text, signal_emoji, signal_tag = self._get_signal_level(result)
+                signal_text, signal_emoji, _ = self._get_signal_level(result)
                 dashboard = result.dashboard if hasattr(result, 'dashboard') and result.dashboard else {}
 
-                # 股票名称（优先使用 dashboard 或 result 中的名称，转义 *ST 等特殊字符）
+                # 股票名称（转义 *ST 等特殊字符）
                 stock_name = self._get_display_name(result, report_language)
 
                 report_lines.extend([
                     f"## {signal_emoji} {stock_name} ({result.code})",
                     "",
                 ])
-                # ========== 舆情与基本面概览（放在最前面）==========
-                intel = dashboard.get('intelligence', {}) if dashboard else {}
-                if intel:
-                    report_lines.extend([
-                        f"### 📰 {labels['info_heading']}",
-                        "",
-                    ])
-                    # 舆情情绪总结
-                    if intel.get('sentiment_summary'):
-                        report_lines.append(f"**💭 {labels['sentiment_summary_label']}**: {intel['sentiment_summary']}")
-                    # 业绩预期
-                    if intel.get('earnings_outlook'):
-                        report_lines.append(f"**📊 {labels['earnings_outlook_label']}**: {intel['earnings_outlook']}")
-                    # 风险警报（醒目显示）
-                    risk_alerts = intel.get('risk_alerts', [])
-                    if risk_alerts:
-                        report_lines.append("")
-                        report_lines.append(f"**🚨 {labels['risk_alerts_label']}**:")
-                        for alert in risk_alerts:
-                            report_lines.append(f"- {alert}")
-                    # 利好催化
-                    catalysts = intel.get('positive_catalysts', [])
-                    if catalysts:
-                        report_lines.append("")
-                        report_lines.append(f"**✨ {labels['positive_catalysts_label']}**:")
-                        for cat in catalysts:
-                            report_lines.append(f"- {cat}")
-                    # 最新消息
-                    if intel.get('latest_news'):
-                        report_lines.append("")
-                        report_lines.append(f"**📢 {labels['latest_news_label']}**: {intel['latest_news']}")
-                    report_lines.append("")
 
                 # ========== 核心结论 ==========
-                core = dashboard.get('core_conclusion', {}) if dashboard else {}
-                one_sentence = core.get('one_sentence', result.analysis_summary)
-                time_sense = core.get('time_sensitivity', labels['default_time_sensitivity'])
+                core = dashboard.get('core_conclusion', {}) if isinstance(dashboard, dict) else {}
+                if not isinstance(core, dict):
+                    core = {}
+                one_sentence = core.get('one_sentence') or result.analysis_summary
+                time_sense = core.get('time_sensitivity') or labels['default_time_sensitivity']
                 pos_advice = core.get('position_advice', {})
 
                 report_lines.extend([
@@ -1390,202 +1364,44 @@ class NotificationService(
                     f"⏰ **{labels['time_sensitivity_label']}**: {time_sense}",
                     "",
                 ])
-                # 持仓分类建议
-                if pos_advice:
+
+                # 持仓分类建议（改为普通列表行，消除 Markdown 表格竖线与分隔符残留）
+                if isinstance(pos_advice, dict) and pos_advice:
+                    no_pos_advice = pos_advice.get(
+                        'no_position',
+                        self._get_display_operation_advice(result, report_language),
+                    )
+                    has_pos_advice = pos_advice.get('has_position', labels['continue_holding'])
                     report_lines.extend([
-                        f"| {labels['position_status_label']} | {labels['action_advice_label']} |",
-                        "|---------|---------|",
-                        f"| 🆕 **{labels['no_position_label']}** | {pos_advice.get('no_position', self._get_display_operation_advice(result, report_language))} |",
-                        f"| 💼 **{labels['has_position_label']}** | {pos_advice.get('has_position', labels['continue_holding'])} |",
+                        f"- 🆕 **{labels['no_position_label']}**：{no_pos_advice}",
+                        f"- 💼 **{labels['has_position_label']}**：{has_pos_advice}",
                         "",
                     ])
 
-                self._append_market_snapshot(report_lines, result)
-
-                # ========== 数据透视 ==========
-                data_persp = dashboard.get('data_perspective', {}) if dashboard else {}
-                if data_persp:
-                    trend_data = data_persp.get('trend_status', {})
-                    price_data = data_persp.get('price_position', {})
-                    vol_data = data_persp.get('volume_analysis', {})
-                    chip_data = data_persp.get('chip_structure', {})
-
-                    report_lines.extend([
-                        f"### 📊 {labels['data_perspective_heading']}",
-                        "",
-                    ])
-                    # 趋势状态
-                    if trend_data:
-                        is_bullish = (
-                            f"✅ {labels['yes_label']}"
-                            if trend_data.get('is_bullish', False)
-                            else f"❌ {labels['no_label']}"
-                        )
-                        report_lines.extend([
-                            f"**{labels['ma_alignment_label']}**: {trend_data.get('ma_alignment', 'N/A')} | "
-                            f"{labels['bullish_alignment_label']}: {is_bullish} | "
-                            f"{labels['trend_strength_label']}: {trend_data.get('trend_score', 'N/A')}/100",
-                            "",
-                        ])
-                    # 价格位置
-                    if price_data:
-                        bias_status = price_data.get('bias_status', 'N/A')
-                        report_lines.extend([
-                            f"| {labels['price_metrics_label']} | {labels['current_price_label']} |",
-                            "|---------|------|",
-                            f"| {labels['current_price_label']} | {price_data.get('current_price', 'N/A')} |",
-                            f"| {labels['ma5_label']} | {price_data.get('ma5', 'N/A')} |",
-                            f"| {labels['ma10_label']} | {price_data.get('ma10', 'N/A')} |",
-                            f"| {labels['ma20_label']} | {price_data.get('ma20', 'N/A')} |",
-                            f"| {labels['bias_ma5_label']} | {price_data.get('bias_ma5', 'N/A')}% {bias_status} |",
-                            f"| {labels['support_level_label']} | {price_data.get('support_level', 'N/A')} |",
-                            f"| {labels['resistance_level_label']} | {price_data.get('resistance_level', 'N/A')} |",
-                            "",
-                        ])
-                    # 量能分析
-                    if vol_data:
-                        report_lines.extend([
-                            f"**{labels['volume_label']}**: {labels['volume_ratio_label']} {vol_data.get('volume_ratio', 'N/A')} ({vol_data.get('volume_status', '')}) | "
-                            f"{labels['turnover_rate_label']} {vol_data.get('turnover_rate', 'N/A')}%",
-                            f"💡 *{vol_data.get('volume_meaning', '')}*",
-                            "",
-                        ])
-                    # 筹码结构
-                    if chip_data:
-                        if is_chip_structure_unavailable(chip_data):
-                            report_lines.extend([
-                                f"**{labels['chip_label']}**: {get_chip_unavailable_reason(chip_data, report_language)}",
-                                "",
-                            ])
-                        else:
-                            chip_health = localize_chip_health(chip_data.get('chip_health', 'N/A'), report_language)
-                            report_lines.extend([
-                                f"**{labels['chip_label']}**: {chip_data.get('profit_ratio', 'N/A')} | {chip_data.get('avg_cost', 'N/A')} | "
-                                f"{chip_data.get('concentration', 'N/A')} {chip_health}",
-                                "",
-                            ])
-                    else:
-                        chip_unavailable_reason = get_chip_unavailable_reason(data_persp, report_language)
-                        if chip_unavailable_reason:
-                            report_lines.extend([
-                                f"**{labels['chip_label']}**: {chip_unavailable_reason}",
-                                "",
-                            ])
-
-                self._append_phase_decision_block(report_lines, dashboard, labels)
-
-                # ========== 作战计划 ==========
-                battle = dashboard.get('battle_plan', {}) if dashboard else {}
-                if battle:
-                    report_lines.extend([
-                        f"### 🎯 {labels['battle_plan_heading']}",
-                        "",
-                    ])
-                    # 狙击点位
-                    sniper = battle.get('sniper_points', {})
-                    if sniper:
-                        report_lines.extend([
-                            f"**📍 {labels['action_points_heading']}**",
-                            "",
-                            f"| {labels['action_points_heading']} | {labels['current_price_label']} |",
-                            "|---------|------|",
-                            f"| 🎯 {labels['ideal_buy_label']} | {self._clean_sniper_value(sniper.get('ideal_buy', 'N/A'))} |",
-                            f"| 🔵 {labels['secondary_buy_label']} | {self._clean_sniper_value(sniper.get('secondary_buy', 'N/A'))} |",
-                            f"| 🛑 {labels['stop_loss_label']} | {self._clean_sniper_value(sniper.get('stop_loss', 'N/A'))} |",
-                            f"| 🎊 {labels['take_profit_label']} | {self._clean_sniper_value(sniper.get('take_profit', 'N/A'))} |",
-                            "",
-                        ])
-                    # 仓位策略
-                    position = battle.get('position_strategy', {})
-                    if position:
-                        report_lines.extend([
-                            f"**💰 {labels['suggested_position_label']}**: {position.get('suggested_position', 'N/A')}",
-                            f"- {labels['entry_plan_label']}: {position.get('entry_plan', 'N/A')}",
-                            f"- {labels['risk_control_label']}: {position.get('risk_control', 'N/A')}",
-                            "",
-                        ])
-                    # 检查清单
-                    checklist = battle.get('action_checklist', []) if battle else []
-                    if checklist:
-                        report_lines.extend([
-                            f"**✅ {labels['checklist_heading']}**",
-                            "",
-                        ])
-                        for item in checklist:
-                            report_lines.append(f"- {item}")
+                # ========== 关键风险警报与利好催化（各最多 2 条）==========
+                intel = dashboard.get('intelligence', {}) if isinstance(dashboard, dict) else {}
+                if isinstance(intel, dict) and intel:
+                    risk_alerts = _extract_top_items(intel.get('risk_alerts'), limit=2)
+                    if risk_alerts:
+                        report_lines.append(f"**🚨 {labels['risk_alerts_label']}**:")
+                        for alert in risk_alerts:
+                            report_lines.append(f"- {alert}")
                         report_lines.append("")
 
-                # ========== 信号归因分析 ==========
-                signal_attr = dashboard.get('signal_attribution', {}) if dashboard else {}
-                if signal_attribution_has_content(signal_attr):
-                    report_lines.extend([
-                        f"### 🎯 {labels['signal_attribution_heading']}",
-                        "",
-                    ])
-                    weight_items = signal_attribution_weight_items(signal_attr)
-                    if weight_items:
-                        report_lines.append(f"**{labels['attribution_weights_label']}**:")
-                        weight_labels = {
-                            "technical_indicators": ("📈", labels['technical_indicators_label']),
-                            "news_sentiment": ("📰", labels['news_sentiment_label']),
-                            "fundamentals": ("📊", labels['fundamentals_label']),
-                            "market_conditions": ("🌐", labels['market_conditions_label']),
-                        }
-                        for key, value in weight_items:
-                            icon, label = weight_labels[key]
-                            report_lines.append(f"- {icon} {label}: {value}%")
+                    catalysts = _extract_top_items(intel.get('positive_catalysts'), limit=2)
+                    if catalysts:
+                        report_lines.append(f"**✨ {labels['positive_catalysts_label']}**:")
+                        for cat in catalysts:
+                            report_lines.append(f"- {cat}")
                         report_lines.append("")
-
-                    # 最强信号
-                    if signal_attr.get('strongest_bullish_signal'):
-                        report_lines.append(f"**🐂 {labels['strongest_bullish_signal_label']}**: {signal_attr['strongest_bullish_signal']}")
-                    if signal_attr.get('strongest_bearish_signal'):
-                        report_lines.append(f"**🐻 {labels['strongest_bearish_signal_label']}**: {signal_attr['strongest_bearish_signal']}")
-                    report_lines.append("")
-
-                # ========== 多策略综合 ==========
-                strategy_synthesis = normalize_strategy_synthesis_payload(
-                    dashboard.get('strategy_synthesis') if dashboard else None
-                )
-                _append_strategy_synthesis_block(report_lines, strategy_synthesis, labels, report_language)
-
-                # 财务摘要 / 股东回报 / 关联板块（数据缺失时自动隐藏对应小节）
-                self._append_fundamental_blocks(report_lines, result)
-
-                # 如果没有 dashboard，显示传统格式
-                if not dashboard:
-                    # 操作理由
-                    if result.buy_reason:
+                elif not dashboard and getattr(result, 'risk_warning', None):
+                    risk_text = str(result.risk_warning).strip()
+                    if risk_text:
                         report_lines.extend([
-                            f"**💡 {reason_label}**: {result.buy_reason}",
+                            f"**🚨 {labels['risk_alerts_label']}**:",
+                            f"- {risk_text}",
                             "",
                         ])
-                    # 风险提示
-                    if result.risk_warning:
-                        report_lines.extend([
-                            f"**⚠️ {risk_warning_label}**: {result.risk_warning}",
-                            "",
-                        ])
-                    # 技术面分析
-                    if result.ma_analysis or result.volume_analysis:
-                        report_lines.extend([
-                            f"### 📊 {technical_heading}",
-                            "",
-                        ])
-                        if result.ma_analysis:
-                            report_lines.append(f"**{ma_label}**: {result.ma_analysis}")
-                        if result.volume_analysis:
-                            report_lines.append(f"**{volume_analysis_label}**: {result.volume_analysis}")
-                        report_lines.append("")
-                    # 消息面
-                    news_disclosure = self._empty_news_disclosure(result, report_language)
-                    if result.news_summary or news_disclosure:
-                        report_lines.append(f"### 📰 {news_heading}")
-                        if news_disclosure:
-                            report_lines.append(news_disclosure)
-                        if result.news_summary:
-                            report_lines.append(f"{result.news_summary}")
-                        report_lines.append("")
 
                 report_lines.extend([
                     "---",
