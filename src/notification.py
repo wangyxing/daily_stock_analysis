@@ -1329,64 +1329,78 @@ class NotificationService(
             ])
 
         # 逐个股票的决策仪表盘（Issue #262: summary_only 时跳过详情）
-        
-        for result in sorted_results:
-            signal_text, signal_emoji, signal_tag = self._get_signal_level(result)
-            dashboard = result.dashboard if hasattr(result, 'dashboard') and result.dashboard else {}
-            stock_name = self._get_display_name(result, report_language)
+        if not self._report_summary_only:
+            for result in sorted_results:
+                signal_text, signal_emoji, signal_tag = self._get_signal_level(result)
+                dashboard = result.dashboard if hasattr(result, 'dashboard') and result.dashboard else {}
 
-            report_lines.append(f"## {signal_emoji} {stock_name} ({result.code})")
+                # 股票名称（优先使用 dashboard 或 result 中的名称，转义 *ST 等特殊字符）
+                stock_name = self._get_display_name(result, report_language)
 
-            intel = dashboard.get('intelligence', {}) if dashboard else {}
-            if intel:
-                summary_parts = []
-                if intel.get('sentiment_summary'):
-                    summary_parts.append(f"舆情：{intel['sentiment_summary']}")
-                if intel.get('earnings_outlook'):
-                    summary_parts.append(f"业绩：{intel['earnings_outlook']}")
-                if summary_parts:
-                    report_lines.append(" / ".join(summary_parts))
+                report_lines.extend([
+                    f"## {signal_emoji} {stock_name} ({result.code})",
+                    "",
+                ])
+                # ========== 舆情与基本面概览（放在最前面）==========
+                intel = dashboard.get('intelligence', {}) if dashboard else {}
+                if intel:
+                    report_lines.extend([
+                        f"### 📰 {labels['info_heading']}",
+                        "",
+                    ])
+                    # 舆情情绪总结
+                    if intel.get('sentiment_summary'):
+                        report_lines.append(f"**💭 {labels['sentiment_summary_label']}**: {intel['sentiment_summary']}")
+                    # 业绩预期
+                    if intel.get('earnings_outlook'):
+                        report_lines.append(f"**📊 {labels['earnings_outlook_label']}**: {intel['earnings_outlook']}")
+                    # 风险警报（醒目显示）
+                    risk_alerts = intel.get('risk_alerts', [])
+                    if risk_alerts:
+                        report_lines.append("")
+                        report_lines.append(f"**🚨 {labels['risk_alerts_label']}**:")
+                        for alert in risk_alerts:
+                            report_lines.append(f"- {alert}")
+                    # 利好催化
+                    catalysts = intel.get('positive_catalysts', [])
+                    if catalysts:
+                        report_lines.append("")
+                        report_lines.append(f"**✨ {labels['positive_catalysts_label']}**:")
+                        for cat in catalysts:
+                            report_lines.append(f"- {cat}")
+                    # 最新消息
+                    if intel.get('latest_news'):
+                        report_lines.append("")
+                        report_lines.append(f"**📢 {labels['latest_news_label']}**: {intel['latest_news']}")
+                    report_lines.append("")
 
-                # 风险与利好各合并为简短一行，避免逐条刷屏
-                risk_alerts = intel.get('risk_alerts', [])
-                if risk_alerts:
-                    short_risks = "；".join(str(x).strip() for x in risk_alerts[:3])
-                    report_lines.append(f"⚠️ 风险：{short_risks}")
+                # ========== 核心结论 ==========
+                core = dashboard.get('core_conclusion', {}) if dashboard else {}
+                one_sentence = core.get('one_sentence', result.analysis_summary)
+                time_sense = core.get('time_sensitivity', labels['default_time_sensitivity'])
+                pos_advice = core.get('position_advice', {})
 
-                catalysts = intel.get('positive_catalysts', [])
-                if catalysts:
-                    short_cats = "；".join(str(x).strip() for x in catalysts[:3])
-                    report_lines.append(f"✨ 利好：{short_cats}")
-
-                if intel.get('latest_news'):
-                    report_lines.append(f"📢 动态：{intel['latest_news']}")
-
-            # 核心结论（紧接下方原有 core / 行情 / 数据透视逻辑）
-            core = dashboard.get('core_conclusion', {}) if dashboard else {}
-            one_sentence = core.get('one_sentence', result.analysis_summary)
-            time_sense = core.get('time_sensitivity', labels['default_time_sensitivity'])
-            pos_advice = core.get('position_advice', {})
-            report_lines.extend([
-            f"### 📌 {labels['core_conclusion_heading']}",
-            "",
-            f"**{signal_emoji} {signal_text}** | {localize_trend_prediction(result.trend_prediction, report_language)}",
-            "",
-            f"> **{labels['one_sentence_label']}**: {one_sentence}",
-            "",
-            f"⏰ **{labels['time_sensitivity_label']}**: {time_sense}",
-            "",
+                report_lines.extend([
+                    f"### 📌 {labels['core_conclusion_heading']}",
+                    "",
+                    f"**{signal_emoji} {signal_text}** | {localize_trend_prediction(result.trend_prediction, report_language)}",
+                    "",
+                    f"> **{labels['one_sentence_label']}**: {one_sentence}",
+                    "",
+                    f"⏰ **{labels['time_sensitivity_label']}**: {time_sense}",
+                    "",
                 ])
                 # 持仓分类建议
-        if pos_advice:
-             report_lines.extend([
-                f"| {labels['position_status_label']} | {labels['action_advice_label']} |",
-                "|---------|---------|",
-                f"| 🆕 **{labels['no_position_label']}** | {pos_advice.get('no_position', self._get_display_operation_advice(result, report_language))} |",
-                f"| 💼 **{labels['has_position_label']}** | {pos_advice.get('has_position', labels['continue_holding'])} |",
-                "",
-                ])
+                if pos_advice:
+                    report_lines.extend([
+                        f"| {labels['position_status_label']} | {labels['action_advice_label']} |",
+                        "|---------|---------|",
+                        f"| 🆕 **{labels['no_position_label']}** | {pos_advice.get('no_position', self._get_display_operation_advice(result, report_language))} |",
+                        f"| 💼 **{labels['has_position_label']}** | {pos_advice.get('has_position', labels['continue_holding'])} |",
+                        "",
+                    ])
 
-            self._append_market_snapshot(report_lines, result)
+                self._append_market_snapshot(report_lines, result)
 
                 # ========== 数据透视 ==========
                 data_persp = dashboard.get('data_perspective', {}) if dashboard else {}
